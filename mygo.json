@@ -1,0 +1,10 @@
+{
+  "name": "My 系统信息!!",
+  "slug": "my-system-info",
+  "identifier": "com.kxrr.systeminfo",
+  "version": "0.1.0",
+  "out": "build",
+  "macos": {
+    "infoPlist": { "LSUIElement": true }
+  }
+}

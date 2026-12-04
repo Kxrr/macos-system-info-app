@@ -1,0 +1,208 @@
+// 系统信息 is a macOS menu bar app that shows the machine's current IP,
+// Bonjour hostname, login user and home directory, each with a copy button.
+//
+//	go tool mygo dev    # develop with live reload
+//	go tool mygo build  # package the app
+package main
+
+import (
+	"log"
+	"runtime"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+// app holds what the panel shows and the window it shows in. All of it is
+// read and changed on the main thread, by tray callbacks and the view.
+type app struct {
+	tray  *mygo.Tray
+	panel *mygo.Window // the open panel, or nil
+
+	ip       string
+	hostName string
+	hostname string
+	username string
+	home     string
+	updated  time.Time
+
+	copiedKey   string
+	copiedUntil time.Time
+}
+
+// field is one line of the panel: a label and the value to copy.
+type field struct {
+	key   string
+	label string
+	value string
+}
+
+func (a *app) fields() []field {
+	return []field{
+		{"ip", "当前 IP 地址", a.ip},
+		{"username", "当前登录用户", a.username},
+		{"hostname", "主机名", a.hostName},
+		{"home", "用户家目录", a.home},
+		{"bonjour", "Bonjour 主机名", a.hostname},
+	}
+}
+
+func (a *app) view(c *ui.Context) {
+	t := c.Theme()
+	if a.copiedKey != "" && time.Now().After(a.copiedUntil) {
+		a.copiedKey = ""
+	}
+
+	c.Root().Background(ui.Transparent)
+	box := ui.Column(c)
+	switch {
+	case c.Vibrancy(): // over the popover's material on macOS
+	case runtime.GOOS == "windows": // which rounds and outlines the flyout
+		box.Background(t.Surface)
+	default:
+		box.Background(t.Surface).Radius(10).Border(1, t.Border)
+	}
+	box.Padding(16).Gap(10).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Column(c).Grow(1).Gap(1).Children(func() {
+				ui.Text(c, "My 系统信息!!").FontSize(16).Bold()
+				sub := "macOS 本机信息"
+				if !a.updated.IsZero() {
+					sub = "更新于 " + a.updated.Format("15:04:05")
+				}
+				ui.Text(c, sub).FontSize(11).TextColor(t.TextMuted)
+			})
+			if ui.Button(c, "刷新").Label("重新读取系统信息").Tooltip("重新读取系统信息").Clicked() {
+				a.refresh()
+				c.Invalidate()
+			}
+		})
+		// A thicker line between the heading and the table.
+		ui.Box(c).Height(2).Shrink(0).Background(t.Border)
+		for i, f := range a.fields() {
+			if i > 0 {
+				ui.Divider(c)
+			}
+			a.fieldRow(c, t, f)
+		}
+	})
+}
+
+func (a *app) fieldRow(c *ui.Context, t *ui.Theme, f field) {
+	label := "复制"
+	if a.copiedKey == f.key {
+		label = "✓"
+	}
+	ui.Row(c).AlignItems(ui.Center).Gap(10).Padding(4, 0).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Text(c, f.label).FontSize(10.5).TextColor(t.TextMuted)
+			ui.Text(c, f.value).Font("monospace").FontSize(12.5).
+				SingleLine().Ellipsis("…").Tooltip(f.value)
+		})
+		if ui.Button(c, label).Width(56).Label(label + "：" + f.label).
+			Tooltip("复制" + f.label).Disabled(f.value == "").Clicked() {
+			mygo.Clipboard.WriteText(f.value)
+			a.copiedKey = f.key
+			a.copiedUntil = time.Now().Add(1500 * time.Millisecond)
+			c.After(1500 * time.Millisecond)
+		}
+	})
+}
+
+// toggle opens the panel next to the menu bar icon, or closes it.
+func (a *app) toggle() {
+	if a.panel != nil {
+		a.panel.Close()
+		return
+	}
+	// Read the values again every time the panel opens, since the network
+	// may have changed since the last time.
+	a.refresh()
+	a.copiedKey = ""
+	a.panel = mygo.NewFlyout(mygo.FlyoutOptions{
+		Tray:       a.tray,
+		Placement:  mygo.PlacementBottom,
+		Gap:        6,
+		Width:      400,
+		Height:     320,
+		MinWidth:   360,
+		MaxWidth:   520,
+		FitContent: true,
+		Focusable:  true,
+		Shadow:     true,
+		Popover:    runtime.GOOS == "darwin",
+		Content:    ui.View(a.view),
+	})
+	a.panel.OnClosed(func() { a.panel = nil })
+}
+
+// contextMenu is the tray icon's right-click menu, built each time it
+// opens so that the auto-start item shows the current state.
+func (a *app) contextMenu() *mygo.Menu {
+	return mygo.NewMenu([]*mygo.MenuItem{
+		{Label: "显示系统信息", Click: func(*mygo.MenuItem, *mygo.Window) { a.toggle() }},
+		{
+			Label:   "开机自启",
+			Type:    mygo.MenuItemCheckbox,
+			Checked: mygo.App.OpenAtLogin(),
+			Click: func(item *mygo.MenuItem, _ *mygo.Window) {
+				if err := mygo.App.SetOpenAtLogin(item.Checked); err != nil {
+					log.Println("autostart: ", err)
+					item.SetChecked(!item.Checked)
+					mygo.Dialog.Error("无法修改开机自启", err.Error())
+				}
+			},
+		},
+		mygo.Separator(),
+		{Role: mygo.RoleQuit},
+	})
+}
+
+func (a *app) ready() {
+	var err error
+	a.tray, err = mygo.NewTray(mygo.TrayOptions{
+		ID:             "system-info",
+		Icon:           trayIcon(),
+		IconIsTemplate: true,
+		ToolTip:        "My 系统信息!! — 点击查看",
+	})
+	if err != nil {
+		log.Fatal("tray: ", err)
+	}
+
+	menu := a.contextMenu()
+	if runtime.GOOS == "linux" {
+		// AppIndicator only supports menus, and tells nothing of clicks.
+		a.tray.SetMenu(menu)
+	} else {
+		// Leave TrayOptions.Menu unset so the icon toggles the panel; the
+		// menu is installed for the right-click popup only.
+		a.tray.OnClick(a.toggle)
+		a.tray.OnRightClick(func() {
+			if a.panel != nil {
+				a.panel.Close()
+			}
+			a.tray.SetMenu(a.contextMenu())
+			defer a.tray.SetMenu(nil)
+			a.tray.PopUpMenu()
+		})
+	}
+	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { a.tray.Destroy() })
+
+	a.refresh()
+	// Ask without blocking the app's event loop.
+	go a.askAutoStart()
+}
+
+func main() {
+	a := &app{}
+	mygo.App.SetName("My 系统信息!!")
+	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+	// The panel is the app's only window: keep running as it closes.
+	mygo.App.OnWindowAllClosed(func() {})
+	mygo.App.WhenReady(a.ready)
+	if err := mygo.App.Run(); err != nil {
+		log.Fatal(err)
+	}
+}
