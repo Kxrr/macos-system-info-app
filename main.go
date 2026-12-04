@@ -155,7 +155,7 @@ func (a *app) contextMenu() *mygo.Menu {
 			},
 		},
 		mygo.Separator(),
-		{Role: mygo.RoleQuit},
+		{Role: mygo.RoleQuit, Label: "退出"},
 	})
 }
 

@@ -3,6 +3,7 @@
   "slug": "my-system-info",
   "identifier": "com.kxrr.systeminfo",
   "version": "0.1.0",
+  "license": "MIT",
   "out": "build",
   "macos": {
     "infoPlist": { "LSUIElement": true }

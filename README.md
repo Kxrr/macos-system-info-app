@@ -48,7 +48,12 @@ go test
 | 文件 | 内容 |
 |---|---|
 | `main.go` | 菜单栏图标、弹出面板与视图 |
-| `system.go` | 读取 IP、Bonjour 主机名、登录用户和家目录 |
+| `system.go` | 读取 IP、主机名、登录用户和家目录 |
+| `autostart.go` | 首次启动的开机自启询问与状态记录 |
 | `icon.go` | 用代码绘制的模板图标 |
 | `main_test.go` | 无窗口的视图测试 |
 | `mygo.json` | 应用名称、标识符和 `LSUIElement`（不显示 Dock 图标） |
+
+## 许可证
+
+[MIT](LICENSE) © Kxrr
