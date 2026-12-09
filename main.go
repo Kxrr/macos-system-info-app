@@ -17,8 +17,10 @@ import (
 // app holds what the panel shows and the window it shows in. All of it is
 // read and changed on the main thread, by tray callbacks and the view.
 type app struct {
-	tray  *mygo.Tray
-	panel *mygo.Window // the open panel, or nil
+	tray        *mygo.Tray
+	panel       *mygo.Window // the open panel, or nil
+	settingsWin *mygo.Window // the shortcut window, or nil
+	shortcut    string       // the global shortcut's accelerator
 
 	ip       string
 	hostName string
@@ -137,11 +139,38 @@ func (a *app) toggle() {
 	a.panel.OnClosed(func() { a.panel = nil })
 }
 
+// resolutionMenu offers the three scaled sizes of the built-in display.
+func (a *app) resolutionMenu() []*mygo.MenuItem {
+	curWidth, curHeight := currentResolution()
+	items := make([]*mygo.MenuItem, 0, len(resolutionOptions))
+	for _, res := range resolutionOptions {
+		width, height := res.width, res.height
+		items = append(items, &mygo.MenuItem{
+			Label:   res.label,
+			Type:    mygo.MenuItemRadio,
+			Checked: curWidth == width && curHeight == height,
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				if err := setResolution(width, height); err != nil {
+					log.Println("resolution: ", err)
+					go mygo.Dialog.Error("无法切换分辨率", err.Error())
+				}
+			},
+		})
+	}
+	return items
+}
+
 // contextMenu is the tray icon's right-click menu, built each time it
-// opens so that the auto-start item shows the current state.
+// opens so that the auto-start and resolution items show the current state.
 func (a *app) contextMenu() *mygo.Menu {
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "显示系统信息", Click: func(*mygo.MenuItem, *mygo.Window) { a.toggle() }},
+		{Label: "分辨率", Submenu: a.resolutionMenu()},
+		{
+			Label:    "设置快捷键…",
+			Subtitle: prettyShortcut(a.shortcut),
+			Click:    func(*mygo.MenuItem, *mygo.Window) { a.openShortcutSettings() },
+		},
 		{
 			Label:   "开机自启",
 			Type:    mygo.MenuItemCheckbox,
@@ -189,6 +218,11 @@ func (a *app) ready() {
 		})
 	}
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { a.tray.Destroy() })
+
+	a.shortcut = loadShortcut()
+	if err := mygo.GlobalShortcut.Register(a.shortcut, a.shortcutPressed); err != nil {
+		log.Println("shortcut: ", err)
+	}
 
 	a.refresh()
 	// Ask without blocking the app's event loop.
