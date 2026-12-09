@@ -14,3 +14,22 @@ var resolutionOptions = []resolutionOption{
 	{1440, 900, "1440 × 900（默认）"},
 	{1280, 800, "1280 × 800（更大文字）"},
 }
+
+// resolutionLabels are the segments of the panel's resolution control.
+var resolutionLabels = []string{
+	"1680×1050",
+	"1440×900",
+	"1280×800",
+}
+
+// resolutionIndex returns the option of the current resolution, or -1
+// when the display is at another size.
+func resolutionIndex() int {
+	width, height := currentResolution()
+	for i, res := range resolutionOptions {
+		if res.width == width && res.height == height {
+			return i
+		}
+	}
+	return -1
+}

@@ -29,8 +29,9 @@ type app struct {
 	home     string
 	updated  time.Time
 
-	copiedKey   string
-	copiedUntil time.Time
+	copiedKey     string
+	copiedUntil   time.Time
+	resolutionErr string
 }
 
 // field is one line of the panel: a label and the value to copy.
@@ -88,6 +89,28 @@ func (a *app) view(c *ui.Context) {
 			}
 			a.fieldRow(c, t, f)
 		}
+		ui.Divider(c)
+		ui.Column(c).Gap(6).Padding(4, 0).Children(func() {
+			ui.Text(c, "分辨率").FontSize(10.5).TextColor(t.TextMuted)
+			index := resolutionIndex()
+			if index < 0 {
+				index = 0
+			}
+			if ui.Segmented(c, &index, resolutionLabels...).
+				Label("分辨率").FillEqually().Changed() {
+				if err := setResolution(resolutionOptions[index].width, resolutionOptions[index].height); err != nil {
+					log.Println("resolution: ", err)
+					a.resolutionErr = err.Error()
+				} else {
+					a.resolutionErr = ""
+				}
+				c.Invalidate()
+			}
+			if a.resolutionErr != "" {
+				ui.Text(c, "切换失败："+a.resolutionErr).
+					FontSize(10.5).TextColor(t.Danger)
+			}
+		})
 	})
 }
 
@@ -139,33 +162,11 @@ func (a *app) toggle() {
 	a.panel.OnClosed(func() { a.panel = nil })
 }
 
-// resolutionMenu offers the three scaled sizes of the built-in display.
-func (a *app) resolutionMenu() []*mygo.MenuItem {
-	curWidth, curHeight := currentResolution()
-	items := make([]*mygo.MenuItem, 0, len(resolutionOptions))
-	for _, res := range resolutionOptions {
-		width, height := res.width, res.height
-		items = append(items, &mygo.MenuItem{
-			Label:   res.label,
-			Type:    mygo.MenuItemRadio,
-			Checked: curWidth == width && curHeight == height,
-			Click: func(*mygo.MenuItem, *mygo.Window) {
-				if err := setResolution(width, height); err != nil {
-					log.Println("resolution: ", err)
-					go mygo.Dialog.Error("无法切换分辨率", err.Error())
-				}
-			},
-		})
-	}
-	return items
-}
-
 // contextMenu is the tray icon's right-click menu, built each time it
-// opens so that the auto-start and resolution items show the current state.
+// opens so that the items show the current state.
 func (a *app) contextMenu() *mygo.Menu {
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "显示系统信息", Click: func(*mygo.MenuItem, *mygo.Window) { a.toggle() }},
-		{Label: "分辨率", Submenu: a.resolutionMenu()},
 		{
 			Label:    "设置快捷键…",
 			Subtitle: prettyShortcut(a.shortcut),
