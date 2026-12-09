@@ -2,7 +2,7 @@
   "name": "My 系统信息!!",
   "slug": "my-system-info",
   "identifier": "com.kxrr.systeminfo",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "MIT",
   "out": "build",
   "macos": {

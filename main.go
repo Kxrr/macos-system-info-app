@@ -134,12 +134,14 @@ func (a *app) view(c *ui.Context) {
 					a.awake.stop()
 					a.awake = nil
 					a.awakeErr = ""
+					saveAwake(false)
 				} else if keep, err := startAwake(); err != nil {
 					log.Println("awake: ", err)
 					a.awakeErr = err.Error()
 				} else {
 					a.awake = keep
 					a.awakeErr = ""
+					saveAwake(true)
 				}
 				c.Invalidate()
 			}
@@ -238,6 +240,15 @@ func (a *app) toggle() {
 	a.panel.OnClosed(func() { a.panel = nil })
 }
 
+// appVersion is the version the menu shows: the packaged app's, or a word
+// for builds that have none.
+func appVersion() string {
+	if version := mygo.App.Version(); version != "" {
+		return version
+	}
+	return "开发版"
+}
+
 // contextMenu is the tray icon's right-click menu, built each time it
 // opens so that the items show the current state.
 func (a *app) contextMenu() *mygo.Menu {
@@ -260,6 +271,8 @@ func (a *app) contextMenu() *mygo.Menu {
 				}
 			},
 		},
+		mygo.Separator(),
+		{Label: "版本 " + appVersion(), Disabled: true},
 		mygo.Separator(),
 		{Role: mygo.RoleQuit, Label: "退出"},
 	})
@@ -308,6 +321,14 @@ func (a *app) ready() {
 	}
 
 	a.refresh()
+	// Restore screen wake if it was left on when the app last quit.
+	if loadAwake() {
+		if keep, err := startAwake(); err != nil {
+			log.Println("awake: ", err)
+		} else {
+			a.awake = keep
+		}
+	}
 	// Ask without blocking the app's event loop.
 	go a.askAutoStart()
 }
