@@ -1,6 +1,7 @@
 # 项目约定
 
 - 修改代码后**不需要运行 `gofmt` 和 `go test`**，直接构建即可（`just package-app` 或 `just run-app`）。
+- 每次更新功能后递增 `mygo.json` 的 `version`（当前 `0.2.0`）。
 
 # MyGo 要点
 
