@@ -12,7 +12,7 @@ import (
 )
 
 // defaultShortcut is used until the user records another one.
-const defaultShortcut = "CmdOrCtrl+Alt+I"
+const defaultShortcut = "Cmd+F1"
 
 // shortcutPressed brings the panel up from anywhere.
 func (a *app) shortcutPressed() {

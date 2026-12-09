@@ -103,7 +103,7 @@ func (a *app) view(c *ui.Context) {
 					index = 0
 				}
 				if ui.Segmented(c, &index, labels...).
-					Label("分辨率").FillEqually().Changed() {
+					Label("分辨率").FontSize(labelFontSize(c, labels)).FillEqually().Changed() {
 					res := a.resolutions[index]
 					if err := setResolution(res.width, res.height); err != nil {
 						log.Println("resolution: ", err)
@@ -143,6 +143,40 @@ func (a *app) fieldRow(c *ui.Context, t *ui.Theme, f field) {
 	})
 }
 
+// panelMinWidth is the narrowest the panel gets; the resolution segments
+// and the size of their text are measured against it.
+const panelMinWidth = 360
+
+// labelFontSize returns the largest size, up to 12, at which the widest
+// label fits one segment of the resolution control in the panel, so that
+// sizes from any display show whole.
+func labelFontSize(c *ui.Context, labels []string) float32 {
+	if len(labels) == 0 {
+		return 12
+	}
+	width, _ := c.Size()
+	if width < panelMinWidth {
+		width = panelMinWidth
+	}
+	// The view's padding, each segment's share of the control, less the
+	// control's border and padding and a segment's own padding.
+	segment := (width-32)/float32(len(labels)) - 32
+	var widest float32
+	for _, label := range labels {
+		if w, _ := c.MeasureText(0, ui.Span{Text: label, Size: 12}); w > widest {
+			widest = w
+		}
+	}
+	if widest == 0 || widest <= segment {
+		return 12
+	}
+	size := 12 * segment / widest
+	if size < 8.5 {
+		size = 8.5
+	}
+	return size
+}
+
 // toggle opens the panel next to the menu bar icon, or closes it.
 func (a *app) toggle() {
 	if a.panel != nil {
@@ -159,7 +193,7 @@ func (a *app) toggle() {
 		Gap:        6,
 		Width:      400,
 		Height:     320,
-		MinWidth:   360,
+		MinWidth:   panelMinWidth,
 		MaxWidth:   520,
 		FitContent: true,
 		Focusable:  true,
