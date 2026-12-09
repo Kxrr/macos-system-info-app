@@ -24,7 +24,7 @@ func TestViewShowsSystemInfo(t *testing.T) {
 		"主机名", "example-mac.local",
 		"Bonjour 主机名", "example-bonjour.local",
 		"当前登录用户", "alice",
-		"用户家目录", "/Users/alice",
+		"用户 Home 目录", "/Users/alice",
 		"复制",
 	} {
 		if !tt.HasText(want) {

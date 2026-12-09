@@ -33,6 +33,8 @@ type app struct {
 	copiedUntil   time.Time
 	resolutionErr string
 	resolutions   []resolutionOption
+	awake         *awakeKeep
+	awakeErr      string
 }
 
 // field is one line of the panel: a label and the value to copy.
@@ -47,7 +49,7 @@ func (a *app) fields() []field {
 		{"ip", "当前 IP 地址", a.ip},
 		{"username", "当前登录用户", a.username},
 		{"hostname", "主机名", a.hostName},
-		{"home", "用户家目录", a.home},
+		{"home", "用户 Home 目录", a.home},
 		{"bonjour", "Bonjour 主机名", a.hostname},
 	}
 }
@@ -118,6 +120,38 @@ func (a *app) view(c *ui.Context) {
 						FontSize(10.5).TextColor(t.Danger)
 				}
 			})
+		}
+		ui.Divider(c)
+		ui.Row(c).AlignItems(ui.Center).Gap(10).Padding(4, 0).Children(func() {
+			var button ui.Element
+			if a.awake != nil {
+				button = ui.PrimaryButton(c, "屏幕常亮")
+			} else {
+				button = ui.Button(c, "屏幕常亮")
+			}
+			if button.Label("屏幕常亮").Tooltip("阻止 macOS 锁屏和关闭显示器").Clicked() {
+				if a.awake != nil {
+					a.awake.stop()
+					a.awake = nil
+					a.awakeErr = ""
+				} else if keep, err := startAwake(); err != nil {
+					log.Println("awake: ", err)
+					a.awakeErr = err.Error()
+				} else {
+					a.awake = keep
+					a.awakeErr = ""
+				}
+				c.Invalidate()
+			}
+			ui.Spacer(c)
+			status := "未改动屏幕休眠策略"
+			if a.awake != nil {
+				status = "已阻止屏幕休眠与锁屏"
+			}
+			ui.Text(c, status).FontSize(10.5).TextColor(t.TextMuted)
+		})
+		if a.awakeErr != "" {
+			ui.Text(c, "开启失败："+a.awakeErr).FontSize(10.5).TextColor(t.Danger)
 		}
 	})
 }
@@ -260,7 +294,13 @@ func (a *app) ready() {
 			a.tray.PopUpMenu()
 		})
 	}
-	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { a.tray.Destroy() })
+	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		if a.awake != nil {
+			a.awake.stop()
+			a.awake = nil
+		}
+		a.tray.Destroy()
+	})
 
 	a.shortcut = loadShortcut()
 	if err := mygo.GlobalShortcut.Register(a.shortcut, a.shortcutPressed); err != nil {
