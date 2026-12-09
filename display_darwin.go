@@ -4,6 +4,8 @@ package main
 
 import (
 	"fmt"
+	"math"
+	"sort"
 	"sync"
 	"unsafe"
 
@@ -22,6 +24,7 @@ type cgAPI struct {
 	modeHeight        func(mode uintptr) uintptr
 	modePixelWidth    func(mode uintptr) uintptr
 	modePixelHeight   func(mode uintptr) uintptr
+	usable            func(mode uintptr) uint32
 	setMode           func(display uint32, mode uintptr, options uintptr) int32
 	arrayCount        func(array uintptr) int
 	arrayValue        func(array uintptr, index int) uintptr
@@ -67,6 +70,7 @@ func cgLoad() error {
 		purego.RegisterLibFunc(&cg.modeHeight, graphics, "CGDisplayModeGetHeight")
 		purego.RegisterLibFunc(&cg.modePixelWidth, graphics, "CGDisplayModeGetPixelWidth")
 		purego.RegisterLibFunc(&cg.modePixelHeight, graphics, "CGDisplayModeGetPixelHeight")
+		purego.RegisterLibFunc(&cg.usable, graphics, "CGDisplayModeIsUsableForDesktopGUI")
 		purego.RegisterLibFunc(&cg.setMode, graphics, "CGDisplaySetDisplayMode")
 		purego.RegisterLibFunc(&cg.arrayCount, foundation, "CFArrayGetCount")
 		purego.RegisterLibFunc(&cg.arrayValue, foundation, "CFArrayGetValueAtIndex")
@@ -105,6 +109,90 @@ func builtinDisplay() uint32 {
 		}
 	}
 	return cg.mainDisplayID()
+}
+
+// availableResolutions lists the scaled sizes macOS's Display settings
+// offers for the built-in display: the HiDPI modes usable for the desktop
+// whose aspect ratio is the panel's, from the largest down to the larger
+// text sizes, with the current size added when it is another one.
+func availableResolutions() []resolutionOption {
+	if err := cgLoad(); err != nil {
+		return nil
+	}
+	display := builtinDisplay()
+
+	keys := []uintptr{cg.showDuplicatesKey}
+	values := []uintptr{cg.trueValue}
+	options := cg.dictCreate(0, &keys[0], &values[0], 1, 0, 0)
+	if options != 0 {
+		defer cg.release(options)
+	}
+	modes := cg.copyAllModes(display, options)
+	if modes == 0 {
+		return nil
+	}
+	defer cg.release(modes)
+
+	type candidate struct {
+		resolutionOption
+		usable bool
+	}
+	type size struct{ width, height int }
+	seen := map[size]bool{}
+	var candidates []candidate
+	nativeWidth, nativeHeight := 0, 0
+	for i, n := 0, cg.arrayCount(modes); i < n; i++ {
+		mode := cg.arrayValue(modes, i)
+		width, height := int(cg.modeWidth(mode)), int(cg.modeHeight(mode))
+		pixelWidth, pixelHeight := int(cg.modePixelWidth(mode)), int(cg.modePixelHeight(mode))
+		if pixelWidth == width && pixelHeight == height {
+			// A 1x mode. The largest one, by width and then height, is
+			// the panel's native size.
+			if width > nativeWidth || width == nativeWidth && height > nativeHeight {
+				nativeWidth, nativeHeight = width, height
+			}
+			continue
+		}
+		if pixelWidth != width*2 || pixelHeight != height*2 {
+			continue
+		}
+		if seen[size{width, height}] {
+			continue
+		}
+		seen[size{width, height}] = true
+		candidates = append(candidates, candidate{
+			resolutionOption: resolutionOption{
+				width:  width,
+				height: height,
+				label:  fmt.Sprintf("%d×%d", width, height),
+			},
+			usable: cg.usable(mode) != 0,
+		})
+	}
+
+	currentWidth, currentHeight := currentResolution()
+	if nativeWidth == 0 || nativeHeight == 0 {
+		if currentWidth == 0 || currentHeight == 0 {
+			return nil
+		}
+		nativeWidth, nativeHeight = currentWidth, currentHeight
+	}
+	nativeAspect := float64(nativeWidth) / float64(nativeHeight)
+
+	out := make([]resolutionOption, 0, len(candidates))
+	for _, c := range candidates {
+		current := c.width == currentWidth && c.height == currentHeight
+		if !c.usable && !current {
+			continue
+		}
+		aspect := float64(c.width) / float64(c.height)
+		if math.Abs(aspect-nativeAspect)/nativeAspect > 0.01 && !current {
+			continue
+		}
+		out = append(out, c.resolutionOption)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].width > out[j].width })
+	return out
 }
 
 // currentResolution returns the logical size of the built-in display.

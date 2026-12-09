@@ -17,6 +17,7 @@ func (a *app) refresh() {
 	a.hostname = bonjourHostname()
 	a.username = currentUsername()
 	a.home = currentHome()
+	a.resolutions = availableResolutions()
 	a.updated = time.Now()
 }
 
